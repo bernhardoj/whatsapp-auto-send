@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const {chromium} = require('playwright');
 
+const CONTACT_TO_SEND = 70;
+
 (async () => {
   const browser = await chromium.connectOverCDP('http://localhost:9222');
 
@@ -31,50 +33,67 @@ const {chromium} = require('playwright');
     });
 
   // Only include the contact that we haven't send the message yet
-  const contacts = allContacts.filter((contact) => !contact.status);
+  const seen = {};
+  const contacts = allContacts.filter((contact) => {
+    const hasSeen = seen[contact.phone];
+    seen[contact.phone] = true;
+    return !hasSeen && !contact.status;
+  });
 
-  // Iterate over the contact list
-  for (const contact of contacts) {
-    // 1. Press New chat
-    await page.locator('[aria-label="New chat"]').click();
-    
-    // 2. Press the search bar and search the contact
-    const searchBar = page.locator('[aria-label="Search name, number or @username"]');
-    await searchBar.fill(contact.phone);
-    await page.waitForTimeout(1000);
+  try {
+    let i = 0;
+    // Iterate over the contact list
+    for (const contact of contacts) {
+      i++;
+      // 1. Press New chat
+      await page.locator('[aria-label="New chat"]').click();
+      
+      // 2. Press the search bar and search the contact
+      const searchBar = page.locator('[aria-label="Search name, number or @username"]');
+      await searchBar.waitFor({ state: 'visible', timeout: 20000 });
+      await searchBar.fill(contact.phone);
+      await page.waitForTimeout(1000);
 
-    // 3. Select the contact
-    const firstResult = page
-      .locator('[data-testid="new-chat-drawer"] [data-testid="message-yourself-row"], [data-testid="new-chat-drawer"] [data-testid="cell-frame-container"]')
-      .first();
-    await firstResult.waitFor({ state: 'visible', timeout: 10000 });
+      let contactName;
+      // 3. Select the contact
+      try {
+        const firstResult = page
+          .locator('[data-testid="new-chat-drawer"] [data-testid="message-yourself-row"], [data-testid="new-chat-drawer"] [data-testid="cell-frame-container"]')
+          .first();
+        await firstResult.waitFor({ state: 'visible', timeout: 2000 });
 
-    const contactName = (await firstResult.locator('[data-testid="cell-frame-title"]').textContent()).replace("(You)", "");
-    await firstResult.click();
+        contactName = (await firstResult.locator('[data-testid="cell-frame-title"]').textContent()).replace("(You)", "");
+        await firstResult.click();
+      } catch {
+        contact.status = 'Tidak ada WA';
+        console.log("Tidak ada WA");
+        await page.locator('[aria-label="Back"]').click();
+        continue;
+      }
 
-    // 4. Wait for the contact chat to show
-    await page
-      .getByTestId('conversation-info-header-chat-title')
-      .filter({ hasText: contactName })
-      .waitFor({ state: 'visible', timeout: 10000 });
+      // 4. Wait for the contact chat to show
+      await page
+        .getByTestId('conversation-info-header-chat-title')
+        .filter({ hasText: contactName })
+        .waitFor({ state: 'visible', timeout: 20000 });
 
-    // 5. Add the TKN video attachment
-    const attachmentButton = page.locator('#main footer [aria-label="Attach"]');
-    await attachmentButton.waitFor({ state: 'visible', timeout: 10000 });
-    await attachmentButton.click();
-    const [fileChooser] = await Promise.all([
-      page.waitForEvent('filechooser'),
-      page.getByText('Photos & videos', { exact: true }).click(),
-    ]);
-    await fileChooser.setFiles(
-      path.join(__dirname, 'tkn.mp4')
-    );
+      // 5. Add the TKN video attachment
+      const attachmentButton = page.locator('#main footer [aria-label="Attach"]');
+      await attachmentButton.waitFor({ state: 'visible', timeout: 20000 });
+      await attachmentButton.click();
+      const [fileChooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page.getByText('Photos & videos', { exact: true }).click(),
+      ]);
+      await fileChooser.setFiles(
+        path.join(__dirname, 'tkn.mp4')
+      );
 
-    // 6. Type the caption
-    const caption = page.locator('[data-testid="media-caption-input-container"]');
-    await caption.waitFor({ state: 'visible', timeout: 30000 });
-    await caption.fill(`
-      *OKTOBER INI*
+      // 6. Type the caption
+      const caption = page.locator('[data-testid="media-caption-input-container"]');
+      await caption.waitFor({ state: 'visible', timeout: 30000 });
+      await caption.fill(`
+        *OKTOBER INI*
 
 Dalam hingar bingar gempuran media sosial, isu kesehatan mental menjadi makin marak. 
 Perasaan galau, kesepian, frustrasi, putus asa, kecemasan dan fenomena bunuh diri semakin meningkat.
@@ -98,37 +117,46 @@ https://wa.me/6282285005550
 Setelah seminar bisa mendaftar untuk e-sertifikat. 
 
 Ayo ajak teman dan kenalan kita untuk dikuatkan menghadapi tantangan jaman ini 🙏
-      `.trim());
+        `.trim());
 
-    // 7. SEND it
-    await page.locator('[aria-label="Send 1 selected"]').click();
+      // 7. SEND it
+      await page.locator('[aria-label="Send 1 selected"]').click();
+      await page.waitForTimeout(1000);
 
-    // 8. Make sure the message is delivered
-    const message = page
-      .getByTestId('msg-container')
-      .filter({
-          hasText: 'bit.ly/tknpemudamakassar2026',
-          has: page.locator('span[aria-label=" Sent "], span[aria-label=" Delivered "], span[aria-label=" Read "]'),
-      });
+      const compose = page.locator('[data-testid="conversation-compose-box-input"]');
+      await compose.waitFor({state: 'visible', timeout: 20000});
 
-    // 9.
-    try {
-      await message.waitFor({state: 'visible', timeout: 10000});  
-      // Mark this contact as sent
-      console.log('message sent to ', contact.phone)
-      contact.status = 'Sent';
-    } catch {
-      // Mark this contact as failed to send
-      console.log('message failed to send to ', contact.phone)
-      contact.status = 'Failed';
-    }
-  };
+      compose.fill('Shalom, kami dari STEMI Makassar. Kami dapat nomor kamu dari data pendaftaran TKN 2024. Kami mau mengundang kembali untuk hadir pada TKN 2026. Ajak kenalan yang lain ya. Tuhan Yesus memberkati! 😄🙏');
+      await page.locator('[aria-label="Send"]').click();
 
-  // Save the CSV back
-  fs.writeFileSync(
-    csvPath,
-    allContacts.map(({ phone, status }) => `${phone},${status}`).join('\n') + '\n'
-  );
+      // 8. Make sure the message is delivered
+      const message = page
+        .getByTestId('msg-container')
+        .filter({
+            hasText: 'bit.ly/tknpemudamakassar2026',
+            has: page.locator('span[aria-label=" Sent "], span[aria-label=" Delivered "], span[aria-label=" Read "]'),
+        });
+
+      // 9.
+      try {
+        await message.waitFor({state: 'visible', timeout: 20000});  
+        // Mark this contact as sent
+        console.log('message sent to ', contact.phone)
+        contact.status = 'Sent';
+      } catch {
+        // Mark this contact as failed to send
+        console.log('message failed to send to ', contact.phone)
+        contact.status = 'Failed';
+      }
+      if (i === CONTACT_TO_SEND) break;
+    };
+  } finally {
+    // Save the CSV back
+    fs.writeFileSync(
+      csvPath,
+      allContacts.map(({ phone, status }) => `${phone},${status}`).join('\n') + '\n'
+    );
+  }
 
   // Disconnect without intentionally closing Edge.
   await browser.close();
