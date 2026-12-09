@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const {chromium} = require('playwright');
 
-const CONTACT_TO_SEND = 70;
+const CONTACT_TO_SEND = 50;
 
 (async () => {
   const browser = await chromium.connectOverCDP('http://localhost:9222');
@@ -40,11 +40,10 @@ const CONTACT_TO_SEND = 70;
     return !hasSeen && !contact.status;
   });
 
+  let i = 0;
   try {
-    let i = 0;
     // Iterate over the contact list
     for (const contact of contacts) {
-      i++;
       // 1. Press New chat
       await page.locator('[aria-label="New chat"]').click();
       
@@ -77,7 +76,7 @@ const CONTACT_TO_SEND = 70;
         .filter({ hasText: contactName })
         .waitFor({ state: 'visible', timeout: 20000 });
 
-      // 5. Add the TKN video attachment
+      // 5. Add the attachment
       const attachmentButton = page.locator('#main footer [aria-label="Attach"]');
       await attachmentButton.waitFor({ state: 'visible', timeout: 20000 });
       await attachmentButton.click();
@@ -85,55 +84,66 @@ const CONTACT_TO_SEND = 70;
         page.waitForEvent('filechooser'),
         page.getByText('Photos & videos', { exact: true }).click(),
       ]);
+      // TODO: SESUAIKAN nama filenya
       await fileChooser.setFiles(
-        path.join(__dirname, 'tkn.mp4')
+        path.join(__dirname, 'natal.jpeg')
       );
 
       // 6. Type the caption
       const caption = page.locator('[data-testid="media-caption-input-container"]');
       await caption.waitFor({ state: 'visible', timeout: 30000 });
+      // TODO: SESUAIKAN captionnya
       await caption.fill(`
-        *OKTOBER INI*
+        🎄 *YOU ARE INVITED!* 🎄
 
-Dalam hingar bingar gempuran media sosial, isu kesehatan mental menjadi makin marak. 
-Perasaan galau, kesepian, frustrasi, putus asa, kecemasan dan fenomena bunuh diri semakin meningkat.
-*Adakah jalan keluar?*
+Halo teman-teman! Natal bukan sekadar perayaan. Natal adalah kabar bahwa Allah datang menjadi manusia untuk menyelamatkan kita.
 
-*SEMINAR KEBANGUNAN PEMUDA 2026 - MAKASSAR*
+Yuk rayakan bersama di:
+*KKR NATAL PEMUDA, REMAJA & MAHASISWA*
 
-*"INJIL, KESEHATAN JIWA & DAYA JUANG"*
-Pdt. Jimmy Pardede
-Pdt. Charles Marunduri
+📕 *“The Incarnate Grace” - Anugerah yang Menjadi Manusia*
 
-*JUMAT, 30 Oktober 2026*
-*Pk. 19.00 WITA*
-Hotel Myko - Diamond Ballroom
-Jl. Boulevard Panakukang Mas
-Makassar
+📅 Sabtu, 12 Desember 2026
+⏰ 18.30 WITA
+⛪ Gereja MRII Makassar, 
+📍 Jl. Sungai Saddang Lama No. D15 Lt. 4
 
-GRATIS - Daftar, tempat terbatas:
-bit.ly/tknpemudamakassar2026
-https://wa.me/6282285005550
-Setelah seminar bisa mendaftar untuk e-sertifikat. 
+🗣️ Vik. Melinda John Mesakh
 
-Ayo ajak teman dan kenalan kita untuk dikuatkan menghadapi tantangan jaman ini 🙏
+Ajak temanmu, pacarmu, sahabatmu — semua boleh datang!
+
+Daftar di sini ya 👉 bit.ly/natal26youth
+
+Jangan datang sendiri, datang rame-rame! See you! 🙏✨
         `.trim());
 
       // 7. SEND it
       await page.locator('[aria-label="Send 1 selected"]').click();
       await page.waitForTimeout(1000);
 
+      // TODO: SESUAIKAN pesan tambahannya
       const compose = page.locator('[data-testid="conversation-compose-box-input"]');
       await compose.waitFor({state: 'visible', timeout: 20000});
 
-      compose.fill('Shalom, kami dari STEMI Makassar. Kami dapat nomor kamu dari data pendaftaran TKN 2024. Kami mau mengundang kembali untuk hadir pada TKN 2026. Ajak kenalan yang lain ya. Tuhan Yesus memberkati! 😄🙏');
+      compose.fill(`
+        Shalom! 🎄
+
+Kami dari Gereja MRII Makassar. Kami mendapatkan nomor kontak kamu dari data pendaftaran TKN 2026.
+
+Kami ingin mengundang kamu untuk hadir dalam Natal Pemuda, Remaja, & Mahasiswa 2026! 🎄✨
+
+Yuk, bersama-sama merayakan sukacita Natal dan bersekutu dengan teman-teman pemuda lainnya. Jangan lupa ajak teman-teman dan kenalanmu yang lain juga, ya!
+
+Kami tunggu kehadiranmu. Tuhan Yesus memberkati! 🙌
+`.trim());
       await page.locator('[aria-label="Send"]').click();
 
       // 8. Make sure the message is delivered
+      // TODO: Sesuaikan teks yang ingin dicek (hasText) untuk menandai bahwa pesannya berhasil terkirim
       const message = page
         .getByTestId('msg-container')
         .filter({
-            hasText: 'bit.ly/tknpemudamakassar2026',
+            hasText: 'bit.ly/natal26youth',
             has: page.locator('span[aria-label=" Sent "], span[aria-label=" Delivered "], span[aria-label=" Read "]'),
         });
 
@@ -148,14 +158,19 @@ Ayo ajak teman dan kenalan kita untuk dikuatkan menghadapi tantangan jaman ini �
         console.log('message failed to send to ', contact.phone)
         contact.status = 'Failed';
       }
+
+      // Save the CSV back
+      fs.writeFileSync(
+        csvPath,
+        allContacts.map(({ phone, status }) => `${phone},${status}`).join('\n') + '\n'
+      );
+      i++;
       if (i === CONTACT_TO_SEND) break;
     };
+  } catch (e) {
+    console.log("error: ", e, "\n");
   } finally {
-    // Save the CSV back
-    fs.writeFileSync(
-      csvPath,
-      allContacts.map(({ phone, status }) => `${phone},${status}`).join('\n') + '\n'
-    );
+    console.log("Total kontak terkirim: ", i);
   }
 
   // Disconnect without intentionally closing Edge.
